@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>KM Sayaç Okuyucu</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="icon-512.png" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    body { -webkit-tap-highlight-color: transparent; font-family: system-ui, -apple-system, sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col">
+
+  <!-- Üst Başlık -->
+  <header class="bg-slate-800 border-b border-slate-700 px-4 py-3 flex items-center justify-between sticky top-0 z-10">
+    <div class="flex items-center gap-2">
+      <div class="w-8 h-8 rounded-lg bg-amber-500 text-slate-950 font-black flex items-center justify-center text-sm">KM</div>
+      <div>
+        <h1 class="font-bold text-base leading-tight">KM Sayaç Okuyucu</h1>
+        <p class="text-[11px] text-slate-400">Dijital Sayaç • Kesik • Drive • Mail</p>
+      </div>
+    </div>
+    <button onclick="toggleSettings()" class="p-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium">
+      ⚙️ Ayarlar
+    </button>
+  </header>
+
+  <!-- Ayarlar Paneli -->
+  <div id="settingsModal" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-800 border border-slate-700 rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h2 class="text-lg font-bold">Sistem Ayarları</h2>
+        <button onclick="toggleSettings()" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-400 mb-1">Gemini API Anahtarı</label>
+        <input id="apiKeyInput" type="password" placeholder="AIzaSy..."
+          class="w-full bg-slate-900 border border-slate-600 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500" />
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-400 mb-1">Google Apps Script Web URL (Drive & Mail)</label>
+        <input id="scriptUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec"
+          class="w-full bg-slate-900 border border-slate-600 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500" />
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-400 mb-1">Rapor Gönderilecek E-Posta Adresleri (Virgül veya satır ile ayırın)</label>
+        <textarea id="recipientsInput" rows="3" placeholder="ornek1@kurum.gov.tr, ornek2@kurum.gov.tr"
+          class="w-full bg-slate-900 border border-slate-600 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"></textarea>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="toggleSettings()" class="px-4 py-2 rounded-xl bg-slate-700 text-sm">İptal</button>
+        <button onclick="saveSettings()" class="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ana İçerik -->
+  <main class="flex-1 p-4 max-w-lg mx-auto w-full space-y-4">
+
+    <!-- Giriş Kartı -->
+    <section class="bg-slate-800 border border-slate-700 rounded-2xl p-4 space-y-4 shadow-lg">
+      <div>
+        <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">1. Araç Kapı Numarası</label>
+        <input id="doorNumber" type="text" placeholder="Örn: K1781" autocapitalize="characters"
+          class="w-full bg-slate-900 border border-slate-600 rounded-xl px-4 py-3 text-lg font-bold uppercase tracking-wider text-white focus:outline-none focus:border-amber-500" />
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">2. Çalışan Araç</label>
+          <input id="cameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="handlePhoto(event)" />
+          <button onclick="triggerCamera()" class="w-full py-3.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.99] transition text-slate-950 font-extrabold text-sm flex items-center justify-center gap-1.5 shadow">
+            📷 Fotoğraf Çek
+          </button>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Çalışmayan Araç</label>
+          <button onclick="markAsKesik()" class="w-full py-3.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-[0.99] transition text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow">
+            🚫 Kesik
+          </button>
+        </div>
+      </div>
+
+      <!-- Uyarı Kutusu -->
+      <div id="warningBox" class="hidden rounded-xl bg-rose-950/80 border border-rose-500/70 p-3 text-xs text-rose-200 font-medium"></div>
+
+      <!-- Önizleme ve Onay Alanı -->
+      <div id="previewBox" class="hidden space-y-3 pt-2 border-t border-slate-700">
+        <div class="relative rounded-xl overflow-hidden bg-slate-950 max-h-44 flex items-center justify-center">
+          <img id="photoPreview" class="object-contain max-h-44 w-full" alt="Sayaç Önizleme" />
+          <div id="loadingOverlay" class="hidden absolute inset-0 bg-slate-900/85 flex flex-col items-center justify-center gap-2">
+            <div class="w-7 h-7 border-4 border-amber-500 border-t-transparent rounded-full animate-spin"></div>
+            <span id="loadingText" class="text-xs font-semibold text-amber-400">Fotoğraf ve KM inceleniyor...</span>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">3. Algılanan KM Bilgisi</label>
+          <input id="kmValue" type="text" inputmode="numeric" placeholder="Örn: 458920"
+            class="w-full bg-slate-900 border border-emerald-500/60 rounded-xl px-4 py-3 text-2xl font-black text-emerald-400 tracking-wider focus:outline-none focus:border-emerald-400" />
+        </div>
+
+        <button id="confirmBtn" onclick="confirmAndSavePhotoRecord()" class="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] transition text-slate-950 font-extrabold text-base shadow-md">
+          ✅ Kaydet ve Sonraki Araca Geç
+        </button>
+      </div>
+    </section>
+
+    <!-- Kayıt Listesi, Excel ve Otomatik Mail -->
+    <section class="bg-slate-800 border border-slate-700 rounded-2xl p-4 space-y-3 shadow-lg">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="font-bold text-sm">Kayıtlı Araçlar (<span id="recordCount">0</span>)</h2>
+          <p id="recipientsSummary" class="text-[11px] text-slate-400">Alıcı mail tanımlanmadı</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="exportToExcel()" class="px-3 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs">
+            📊 Excel İndir
+          </button>
+          <button onclick="sendReportEmail()" class="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs">
+            ✉️ Mail Gönder
+          </button>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto max-h-64 overflow-y-auto rounded-xl border border-slate-700">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-900 text-slate-400 uppercase sticky top-0">
+            <tr>
+              <th class="py-2.5 px-3">Kapı No</th>
+              <th class="py-2.5 px-3">Durum / KM</th>
+              <th class="py-2.5 px-3">Tarih / Saat</th>
+              <th class="py-2.5 px-2 text-right">Sil</th>
+            </tr>
+          </thead>
+          <tbody id="recordsTableBody" class="divide-y divide-slate-700/70 bg-slate-800/50">
+            <tr>
+              <td colspan="4" class="py-6 text-center text-slate-500">Henüz kayıt eklenmedi.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="flex justify-end pt-1">
+        <button onclick="clearAllRecords()" class="text-[11px] text-rose-400 hover:text-rose-300 underline">Tüm Listeyi Temizle</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let records = JSON.parse(localStorage.getItem('km_records_v2') || '[]');
+    let settings = JSON.parse(localStorage.getItem('km_settings_v2') || '{"apiKey":"","scriptUrl":"","recipients":""}');
+    let currentPhotoBase64 = '';
+    let currentPhotoFileName = '';
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('service-worker.js').catch(() => {});
+    }
+
+    function updateRecipientsSummary() {
+      const list = parseRecipients(settings.recipients);
+      document.getElementById('recipientsSummary').textContent =
+        list.length > 0 ? `Mail alıcısı: ${list.length} adres kayıtlı` : 'Ayarlardan alıcı mail ekleyin';
+    }
+
+    function parseRecipients(raw) {
+      return (raw || '')
+        .split(/[\n,;]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+    }
+
+    function toggleSettings() {
+      const modal = document.getElementById('settingsModal');
+      document.getElementById('apiKeyInput').value = settings.apiKey || '';
+      document.getElementById('scriptUrlInput').value = settings.scriptUrl || '';
+      document.getElementById('recipientsInput').value = settings.recipients || '';
+      modal.classList.toggle('hidden');
+    }
+
+    function saveSettings() {
+      settings = {
+        apiKey: document.getElementById('apiKeyInput').value.trim(),
+        scriptUrl: document.getElementById('scriptUrlInput').value.trim(),
+        recipients: document.getElementById('recipientsInput').value.trim()
+      };
+      localStorage.setItem('km_settings_v2', JSON.stringify(settings));
+      updateRecipientsSummary();
+      toggleSettings();
+      alert('Ayarlar kaydedildi.');
+    }
+
+    function showWarning(msg) {
+      const box = document.getElementById('warningBox');
+      box.textContent = msg;
+      box.classList.remove('hidden');
+    }
+
+    function hideWarning() {
+      const box = document.getElementById('warningBox');
+      box.textContent = '';
+      box.classList.add('hidden');
+    }
+
+    function getDoorInput() {
+      return document.getElementById('doorNumber').value.trim().toUpperCase();
+    }
+
+    function markAsKesik() {
+      hideWarning();
+      const door = getDoorInput();
+      if (!door) {
+        showWarning('Lütfen önce aracın kapı numarasını girin.');
+        document.getElementById('doorNumber').focus();
+        return;
+      }
+
+      const now = new Date();
+      records.unshift({
+        id: Date.now(),
+        doorNumber: door,
+        status: 'KESİK',
+        km: '',
+        date: now.toLocaleDateString('tr-TR'),
+        time: now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      });
+
+      localStorage.setItem('km_records_v2', JSON.stringify(records));
+      renderTable();
+      resetForm();
+    }
+
+    function triggerCamera() {
+      hideWarning();
+      const door = getDoorInput();
+      if (!door) {
+        showWarning('Lütfen önce aracın kapı numarasını girin.');
+        document.getElementById('doorNumber').focus();
+        return;
+      }
+      if (!settings.apiKey) {
+        showWarning('Lütfen önce sağ üstteki Ayarlar menüsünden Gemini API Anahtarını girin.');
+        return;
+      }
+      document.getElementById('cameraInput').click();
+    }
+
+    async function handlePhoto(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      hideWarning();
+      const door = getDoorInput();
+      const previewBox = document.getElementById('previewBox');
+      const photoPreview = document.getElementById('photoPreview');
+      const loadingOverlay = document.getElementById('loadingOverlay');
+      const loadingText = document.getElementById('loadingText');
+      const kmInput = document.getElementById('kmValue');
+
+      previewBox.classList.remove('hidden');
+      loadingOverlay.classList.remove('hidden');
+      loadingText.textContent = 'Fotoğraf netliği ve KM bilgisi kontrol ediliyor...';
+      kmInput.value = '';
+
+      const resizedDataUrl = await resizeAndConvertBase64(file, 1280);
+      photoPreview.src = resizedDataUrl;
+      currentPhotoBase64 = resizedDataUrl.split(',')[1];
+
+      const stamp = new Date().toISOString().slice(0, 10);
+      currentPhotoFileName = `${door}_${stamp}.jpg`;
+
+      try {
+        const result = await analyzeKmWithGemini(currentPhotoBase64);
+        if (!result.isClear || !result.km) {
+          showWarning('Fotoğraf net değil veya KM bilgisi net değil! Lütfen sayacı daha net ve yakından tekrar çekin.');
+          kmInput.value = '';
+        } else {
+          kmInput.value = result.km;
+        }
+      } catch (err) {
+        showWarning('Fotoğraf okunurken hata oluştu veya KM bilgisi net değil. Lütfen tekrar çekin.');
+      } finally {
+        loadingOverlay.classList.add('hidden');
+        event.target.value = '';
+      }
+    }
+
+    function resizeAndConvertBase64(file, maxWidth) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            let width = img.width;
+            let height = img.height;
+            if (width > maxWidth) {
+              height = Math.round((height * maxWidth) / width);
+              width = maxWidth;
+            }
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL('image/jpeg', 0.88));
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function analyzeKmWithGemini(base64Image) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${settings.apiKey}`;
+      const prompt = `
+Bu otobüs gösterge paneli fotoğrafını incele.
+1. Fotoğraf bulanık, titrek, çok karanlık, yansımalı veya rakamlar şüpheli/belirsiz mi değerlendir.
+2. Toplam kilometre (odometre / KM) rakamını bul. Günlük trip, saat veya sıcaklık değerini alma.
+Yanıtını SADECE şu JSON formatında ver, başka metin yazma:
+{"clear": true veya false, "km": "sadece rakam veya bos"}
+`;
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: prompt },
+              { inline_data: { mime_type: 'image/jpeg', data: base64Image } }
+            ]
+          }]
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error('API hatası');
+      }
+
+      const data = await response.json();
+      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) {
+        return { isClear: false, km: '' };
+      }
+
+      const parsed = JSON.parse(jsonMatch[0]);
+      const cleanKm = String(parsed.km || '').replace(/[^0-9]/g, '');
+      const isClear = Boolean(parsed.clear) && cleanKm.length > 0;
+      return { isClear, km: cleanKm };
+    }
+
+    async function confirmAndSavePhotoRecord() {
+      hideWarning();
+      const door = getDoorInput();
+      const km = document.getElementById('kmValue').value.trim().replace(/[^0-9]/g, '');
+
+      if (!door) {
+        showWarning('Kapı numarası boş olamaz.');
+        return;
+      }
+      if (!km) {
+        showWarning('KM bilgisi net değil veya girilmedi. Lütfen fotoğrafı net çekin.');
+        return;
+      }
+
+      const confirmBtn = document.getElementById('confirmBtn');
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = 'Kaydediliyor ve Drive\'a yükleniyor...';
+
+      let driveLink = '';
+      if (settings.scriptUrl && currentPhotoBase64) {
+        try {
+          const res = await fetch(settings.scriptUrl, {
+            method: 'POST',
+            body: JSON.stringify({
+              action: 'uploadPhoto',
+              fileName: currentPhotoFileName,
+              mimeType: 'image/jpeg',
+              base64: currentPhotoBase64
+            })
+          });
+          const json = await res.json();
+          if (json.ok) driveLink = json.fileUrl || '';
+        } catch (e) {
+          showWarning('Kayıt listeye alındı ancak Google Drive yüklemesinde bağlantı hatası oluştu.');
+        }
+      }
+
+      const now = new Date();
+      records.unshift({
+        id: Date.now(),
+        doorNumber: door,
+        status: 'OKUNDU',
+        km: Number(km),
+        photoName: currentPhotoFileName,
+        driveLink,
+        date: now.toLocaleDateString('tr-TR'),
+        time: now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      });
+
+      localStorage.setItem('km_records_v2', JSON.stringify(records));
+      renderTable();
+      resetForm();
+
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = '✅ Kaydet ve Sonraki Araca Geç';
+    }
+
+    function resetForm() {
+      currentPhotoBase64 = '';
+      currentPhotoFileName = '';
+      document.getElementById('doorNumber').value = '';
+      document.getElementById('kmValue').value = '';
+      document.getElementById('photoPreview').src = '';
+      document.getElementById('previewBox').classList.add('hidden');
+      document.getElementById('doorNumber').focus();
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('recordsTableBody');
+      document.getElementById('recordCount').textContent = records.length;
+
+      if (records.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" class="py-6 text-center text-slate-500">Henüz kayıt eklenmedi.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = records.map(r => `
+        <tr>
+          <td class="py-2.5 px-3 font-bold text-amber-400">${r.doorNumber}</td>
+          <td class="py-2.5 px-3 font-mono font-semibold ${r.status === 'KESİK' ? 'text-rose-400' : 'text-emerald-400'}">
+            ${r.status === 'KESİK' ? 'KESİK' : Number(r.km).toLocaleString('tr-TR') + ' KM'}
+          </td>
+          <td class="py-2.5 px-3 text-slate-300">${r.date} <span class="text-slate-500">${r.time}</span></td>
+          <td class="py-2.5 px-2 text-right">
+            <button onclick="deleteRecord(${r.id})" class="text-rose-400 hover:text-rose-300 px-2 py-1">✕</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function deleteRecord(id) {
+      records = records.filter(r => r.id !== id);
+      localStorage.setItem('km_records_v2', JSON.stringify(records));
+      renderTable();
+    }
+
+    function clearAllRecords() {
+      if (records.length === 0) return;
+      if (confirm('Tüm kayıtları silmek istediğinize emin misiniz?')) {
+        records = [];
+        localStorage.setItem('km_records_v2', JSON.stringify(records));
+        renderTable();
+      }
+    }
+
+    function buildExcelWorkbook() {
+      const ordered = records.slice().reverse().map(r => ({
+        'Tarih': r.date,
+        'Saat': r.time,
+        'Kapı Numarası': r.doorNumber,
+        'Durum': r.status,
+        'KM Bilgisi': r.status === 'KESİK' ? 'KESİK' : r.km
+      }));
+
+      const worksheet = XLSX.utils.json_to_sheet(ordered);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'KM_Raporu');
+      return workbook;
+    }
+
+    function exportToExcel() {
+      if (records.length === 0) {
+        alert('Aktarılacak kayıt bulunamadı.');
+        return;
+      }
+      const workbook = buildExcelWorkbook();
+      const today = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(workbook, `Otobus_KM_Raporu_${today}.xlsx`);
+    }
+
+    async function sendReportEmail() {
+      hideWarning();
+      if (records.length === 0) {
+        showWarning('Gönderilecek kayıt bulunamadı.');
+        return;
+      }
+      if (!settings.scriptUrl) {
+        showWarning('Önce Ayarlar menüsünden Google Apps Script Web URL\'sini girin.');
+        return;
+      }
+      const recipients = parseRecipients(settings.recipients);
+      if (recipients.length === 0) {
+        showWarning('Önce Ayarlar menüsüne en az bir alıcı e-posta adresi ekleyin.');
+        return;
+      }
+
+      const workbook = buildExcelWorkbook();
+      const xlsxBase64 = XLSX.write(workbook, { bookType: 'xlsx', type: 'base64' });
+      const monthLabel = new Date().toISOString().slice(0, 7);
+
+      try {
+        const res = await fetch(settings.scriptUrl, {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'sendReportEmail',
+            recipients,
+            monthLabel,
+            xlsxBase64,
+            fileName: `Otobus_KM_Raporu_${monthLabel}.xlsx`,
+            totalCount: records.length,
+            kesikCount: records.filter(r => r.status === 'KESİK').length
+          })
+        });
+        const json = await res.json();
+        if (json.ok) {
+          alert(`Rapor Excel ekiyle ${recipients.length} alıcıya otomatik gönderildi.`);
+        } else {
+          showWarning('Mail gönderilemedi: ' + (json.error || 'Bilinmeyen hata'));
+        }
+      } catch (err) {
+        showWarning('Mail gönderilirken bağlantı hatası oluştu.');
+      }
+    }
+
+    updateRecipientsSummary();
+    renderTable();
+  </script>
+</body>
+</html>
